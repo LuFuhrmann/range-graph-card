@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseRange, rangeStart, historyToPoints, statisticsToPoints, mergeSeries,
+  parseRange, rangeStart, historyToPoints, attributeToPoints, statisticsToPoints, mergeSeries,
   xDomain, yDomain, niceTicks, timeTicks, valueAt, dailyMeans, computeChange, statisticRowsToPoints, resolveTarget, autoPeriod,
 } from "../range-graph-card.js";
 
@@ -26,6 +26,23 @@ test("rangeStart counts calendar months and years", () => {
 test("historyToPoints skips unknown/unavailable and uses last_changed", () => {
   const pts = historyToPoints([{ s: "unknown", lu: 1 }, { s: "66.0", lu: 2 }, { s: "unavailable", lu: 3 }, { s: "68", lu: 5, lc: 4 }]);
   assert.deepEqual(pts, [{ t: 2000, v: 66 }, { t: 4000, v: 68 }]);
+});
+
+test("attributeToPoints reads custom keys, skips junk and sorts by time", () => {
+  const pts = attributeToPoints([
+    { zeit: "2026-11-12T08:00:00+01:00", kg: "58.78" },
+    { zeit: "2026-11-11T10:46:55+01:00", kg: 68.15 },
+    { zeit: "not-a-date", kg: 70 },
+    { zeit: "2026-11-13T08:00:00+01:00", kg: "" },
+    { zeit: "2026-11-13T09:00:00+01:00" },
+    null,
+    "skip",
+    { zeit: "2026-11-10T07:00:00+01:00", kg: 69.1 },
+  ], "zeit", "kg");
+  assert.deepEqual(pts.map((p) => p.v), [69.1, 68.15, 58.78]);
+  assert.ok(pts[0].t < pts[1].t && pts[1].t < pts[2].t);
+  assert.deepEqual(attributeToPoints(undefined), []);
+  assert.deepEqual(attributeToPoints([{ time: 1_700_000_000_000, value: 12.5 }]), [{ t: 1_700_000_000_000, v: 12.5 }]);
 });
 
 test("statistics are used only before history and collapse equal values", () => {

@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] – 2026-12-22
+
+### Added
+- `points_attribute` / `points_time` / `points_value`: chart a list of measurements stored in an entity attribute, using each point's own timestamp (for values entered or corrected later).
+
+### Fixed
+- In `points_attribute` mode the header value and auto-decimals use the latest attribute point, not the entity state (which may be a count such as `7`).
+
 ## [1.1.0] – 2026-10-27
 
 ### Added

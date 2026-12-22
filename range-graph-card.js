@@ -1,9 +1,9 @@
-/*! range-graph-card v1.1.0 | MIT License | https://github.com/LuFuhrmann/range-graph-card */
+/*! range-graph-card v1.2.1 | MIT License | https://github.com/LuFuhrmann/range-graph-card */
 // A Home Assistant Lovelace card that shows the history of one or more numeric
 // entities as a step chart with stock-app style range buttons (1W, 1M, 3M, ...).
 // No build step and no runtime dependencies: this file is the whole card.
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.1";
 
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
@@ -68,6 +68,23 @@ export function historyToPoints(list) {
     if (Number.isFinite(v) && Number.isFinite(t)) out.push({ t, v });
   }
   return out;
+}
+
+/**
+ * Point list stored in an entity attribute (e.g. [{zeit: "2026-11-11T10:46:55+01:00", kg: 68.15}])
+ * -> sorted numeric points [{t, v}]. Used for values whose real time differs from the state change
+ * (measurements entered or corrected later). Entries without a valid time or number are skipped.
+ */
+export function attributeToPoints(list, timeKey = "time", valueKey = "value") {
+  const out = [];
+  for (const e of Array.isArray(list) ? list : []) {
+    if (!e || typeof e !== "object") continue;
+    const raw = e[valueKey];
+    const v = typeof raw === "number" ? raw : Number.parseFloat(raw);
+    const t = toMs(e[timeKey]);
+    if (raw != null && raw !== "" && Number.isFinite(v) && Number.isFinite(t)) out.push({ t, v });
+  }
+  return out.sort((a, b) => a.t - b.t);
 }
 
 /**
@@ -261,10 +278,15 @@ export class RangeGraphCard extends Base {
 
   setConfig(config) {
     if (!config || (!config.entity && !config.entities && !config.statistic_id)) throw new Error("range-graph-card: set `entity`, `statistic_id` or `entities`.");
-    const list = config.entities ? [].concat(config.entities) : [{ entity: config.entity, statistic_id: config.statistic_id, name: config.name }];
+    const list = config.entities ? [].concat(config.entities) : [{
+      entity: config.entity, statistic_id: config.statistic_id, name: config.name,
+      points_attribute: config.points_attribute, points_time: config.points_time, points_value: config.points_value,
+    }];
     const entities = list.map((e, i) => {
       const o = typeof e === "string" ? { entity: e } : { ...e };
       if (!o.entity && !o.statistic_id) throw new Error("range-graph-card: every entry in `entities` needs an `entity` or a `statistic_id`.");
+      if (o.points_attribute != null && !o.entity) throw new Error("range-graph-card: `points_attribute` needs an `entity`.");
+      if (o.points_attribute == null) { delete o.points_attribute; delete o.points_time; delete o.points_value; }
       if (!o.entity) {
         o.stat_type = o.stat_type || config.stat_type || "mean";
         o.period = o.period || config.period || "auto";
@@ -300,7 +322,8 @@ export class RangeGraphCard extends Base {
     if (!this._config) return;
     let changed = false;
     for (const e of this._config.entities) {
-      const lc = hass.states[e.entity]?.last_changed;
+      // Points from an attribute: attribute changes only move last_updated.
+      const lc = e.points_attribute ? hass.states[e.entity]?.last_updated : hass.states[e.entity]?.last_changed;
       if (lc && this._lastChanged[e.entity] !== lc) { if (this._lastChanged[e.entity]) changed = true; this._lastChanged[e.entity] = lc; }
     }
     // Targets given as entity IDs: redraw the chart when one of them changes.
@@ -358,13 +381,13 @@ export class RangeGraphCard extends Base {
     try {
       const iso = (t) => new Date(t).toISOString();
       const call = (msg) => this._hass.callWS({ start_time: iso(start), end_time: iso(now), ...msg });
-      const histIds = ents.filter((e) => e.entity).map((e) => e.entity);
+      const histIds = ents.filter((e) => e.entity && !e.points_attribute).map((e) => e.entity);
       const historyP = histIds.length
         ? call({ type: "history/history_during_period", entity_ids: histIds, minimal_response: true, no_attributes: true, significant_changes_only: false })
         : Promise.resolve({});
       // Entities: long-term statistics only fill the time before the recorder history.
       const period = autoPeriod(now - start);
-      const mixed = this._config.statistics ? ents.filter((e) => e.entity) : [];
+      const mixed = this._config.statistics ? ents.filter((e) => e.entity && !e.points_attribute) : [];
       const mixedP = mixed.length
         ? call({ type: "recorder/statistics_during_period", statistic_ids: mixed.map((e) => e.statistic_id || e.entity), period, types: ["mean", "state"] }).catch(() => ({}))
         : Promise.resolve({});
@@ -381,6 +404,10 @@ export class RangeGraphCard extends Base {
       this._meta = this._meta || {};
       for (const m of meta || []) this._meta[m.statistic_id] = m;
       const series = ents.map((e, i) => {
+        if (e.points_attribute) {
+          const attr = this._hass.states[e.entity]?.attributes?.[e.points_attribute];
+          return mergeSeries({ history: attributeToPoints(attr, e.points_time || "time", e.points_value || "value"), start });
+        }
         if (!e.entity) {
           const pts = statisticRowsToPoints(only[i]?.[e.statistic_id], e.stat_type, periodOf(e), this._config.chart_type !== "bar");
           return this._config.chart_type === "bar" ? pts : mergeSeries({ statistics: pts, start });
@@ -389,7 +416,7 @@ export class RangeGraphCard extends Base {
         const historyFirst = raw.length ? toMs(raw[0].lc ?? raw[0].lu ?? raw[0].last_changed) : Infinity;
         return mergeSeries({ history: historyToPoints(raw), statistics: statisticsToPoints(stats?.[e.statistic_id || e.entity], historyFirst, period), start });
       });
-      const raw = ents.map((e, i) => (e.entity ? (history?.[e.entity] || []).map((x) => x.s) : series[i].map((p) => String(p.v))));
+      const raw = ents.map((e, i) => (e.entity && !e.points_attribute ? (history?.[e.entity] || []).map((x) => x.s) : series[i].map((p) => String(p.v))));
       this._data = { series, raw, start, now, loaded: now };
       this._error = null;
     } catch (err) {
@@ -416,7 +443,7 @@ export class RangeGraphCard extends Base {
     const d = e.decimals ?? this._config.decimals;
     if (d != null) return Number(d);
     // Auto: as many decimals as the entity itself reports (1 to 2); statistics means are ignored.
-    const raw = [this._hass?.states[e.entity]?.state, ...(this._data?.raw[i] || [])];
+    const raw = [...(e.points_attribute ? [] : [this._hass?.states[e.entity]?.state]), ...(this._data?.raw[i] || [])];
     const max = Math.max(1, ...raw.map((v) => (/^-?\d+\.(\d+)$/.exec(String(v ?? "")) || [, ""])[1].length));
     return Math.min(max, 2);
   }
@@ -504,7 +531,11 @@ export class RangeGraphCard extends Base {
     root.querySelector(".title").hidden = cfg.title === "";
     const st = this._hass?.states[cfg.entities[0].entity];
     const pts = this._data?.series[0] || [];
-    let cur = Number.parseFloat(st?.state);
+    const e0 = cfg.entities[0];
+    // points_attribute: the state is not the value (e.g. a point count) -> newest valid point of the attribute list.
+    let cur = e0.points_attribute
+      ? (attributeToPoints(st?.attributes?.[e0.points_attribute], e0.points_time || "time", e0.points_value || "value").at(-1)?.v ?? NaN)
+      : Number.parseFloat(st?.state);
     if (!Number.isFinite(cur)) cur = pts.length ? pts[pts.length - 1].v : NaN;
     const missing = cfg.entities[0].entity && !st;
     root.querySelector(".value").textContent = Number.isFinite(cur) ? this._withUnit(this._fmt(cur), 0) : (missing ? S.noEntity : "–");

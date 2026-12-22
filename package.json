@@ -1,11 +1,11 @@
 {
   "name": "range-graph-card",
-  "version": "1.1.0",
+  "version": "1.2.1",
   "description": "Home Assistant Lovelace card: step chart of an entity's history with stock-style range buttons (1W, 1M, 3M, 6M, 1Y, All).",
   "main": "range-graph-card.js",
   "type": "module",
   "scripts": {
-    "test": "TZ=Europe/Berlin node --test test/logic.test.mjs",
+    "test": "TZ=Europe/Berlin node --test test/*.test.mjs",
     "screenshots": "node test/render.mjs"
   },
   "keywords": [

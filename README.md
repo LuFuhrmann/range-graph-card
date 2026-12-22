@@ -5,7 +5,7 @@ A Home Assistant dashboard card that shows the history of a numeric entity like 
 
 Made for values that change rarely, such as body weight, BMI or body measurements, where the built-in history graph shows months of empty space before the first few data points.
 
-![version](https://img.shields.io/badge/version-1.1.0-blue) ![license](https://img.shields.io/badge/license-MIT-green) [![hacs](https://img.shields.io/badge/HACS-custom-orange)](https://hacs.xyz)
+![version](https://img.shields.io/badge/version-1.2.1-blue) ![license](https://img.shields.io/badge/license-MIT-green) [![hacs](https://img.shields.io/badge/HACS-custom-orange)](https://hacs.xyz)
 
 | Light | Dark, tooltip | Special cases |
 |---|---|---|
@@ -24,6 +24,7 @@ Made for values that change rarely, such as body weight, BMI or body measurement
 - **Tooltip / crosshair** on hover, tap or drag (vertical page scrolling keeps working on phones). Value plus localized date and time.
 - **History + long-term statistics**: the card reads the recorder history (`history/history_during_period`). For periods the recorder has already purged (default after 10 days) it fills in long-term statistics (`recorder/statistics_during_period`), so 6M/1Y/All keep working. This needs a `state_class` on the sensor (e.g. `measurement`).
 - **Statistics only**: `statistic_id` without an entity charts a long-term statistic directly (for example an external statistic imported by a script), with a chosen `stat_type` and `period`.
+- **Attribute points**: `points_attribute` charts a list of measurements stored on the entity (for example `[{zeit, kg}, …]`), using each point's own time via `points_time` / `points_value`. The header shows the latest point, not the entity state.
 - **Targets**: `target` draws a labelled dashed line (e.g. *Target 15 min*), `target_band` a labelled band (e.g. *Target 9–10 km/h*). Both take numbers or entity IDs such as an `input_number`.
 - **Bar chart**: `chart_type: bar` draws one bar per statistics period, e.g. training days per week; bars that reach the target are highlighted when `good_direction` is set.
 - **Empty link**: `empty_link` turns the empty hint into a button that opens the dashboard view where values are entered.
@@ -41,7 +42,7 @@ Made for values that change rarely, such as body weight, BMI or body measurement
 ### Manual
 1. Download `range-graph-card.js` from the [latest release](https://github.com/LuFuhrmann/range-graph-card/releases).
 2. Copy it to `/config/www/range-graph-card.js`.
-3. Settings → Dashboards → ⋮ → **Resources** → add `/local/range-graph-card.js?v=1.1.0`, type **JavaScript module**. Increase `?v=` after every update.
+3. Settings → Dashboards → ⋮ → **Resources** → add `/local/range-graph-card.js?v=1.2.1`, type **JavaScript module**. Increase `?v=` after every update.
 
 ## Configuration
 
@@ -91,6 +92,17 @@ entities:
 ranges: [1w, 1m, 3m, all]
 ```
 
+Measurements stored in an attribute, with their own timestamps:
+
+```yaml
+type: custom:range-graph-card
+entity: sensor.body_weight
+points_attribute: measurements
+points_time: zeit
+points_value: kg
+title: Weight
+```
+
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `entity` | string | – | Numeric entity. Use `entity`, `statistic_id` **or** `entities`. |
@@ -98,7 +110,10 @@ ranges: [1w, 1m, 3m, all]
 | `stat_type` | `mean` \| `min` \| `max` \| `sum` \| `state` \| `change` | `mean` | Statistic type for statistics-only series. |
 | `period` | `auto` \| `5minute` \| `hour` \| `day` \| `week` \| `month` | `auto` | Statistics period for statistics-only series. `auto`: hours up to 100 days, days beyond. |
 | `chart_type` | `line` \| `bar` | `line` | `bar` draws one bar per statistics period (for statistics-only series). |
-| `entities` | list | – | Entity IDs or objects with `entity`, `name`, `color`, `unit`, `decimals`, `statistic_id`, `stat_type`, `period`. An object with `statistic_id` and no `entity` is statistics-only. The first one drives the header. |
+| `entities` | list | – | Entity IDs or objects with `entity`, `name`, `color`, `unit`, `decimals`, `statistic_id`, `stat_type`, `period`, `points_attribute`, `points_time`, `points_value`. An object with `statistic_id` and no `entity` is statistics-only. The first one drives the header. |
+| `points_attribute` | string | – | Attribute that holds a list of measurements (`[{time, value}, …]`). Needs `entity`. The card uses these points instead of recorder history; the header shows the latest point. |
+| `points_time` | string | `time` | Key of the timestamp in each attribute entry. |
+| `points_value` | string | `value` | Key of the numeric value in each attribute entry. |
 | `name` | string | friendly name | Name of `entity` (tooltip, empty hint). |
 | `title` | string | `name` | Card title. `""` hides it. |
 | `ranges` | list | `[1w, 1m, 3m, 6m, 1y, all]` | Range buttons. `<n>h`, `<n>d`, `<n>w`, `<n>m`, `<n>y` or `all`. |
